@@ -1,0 +1,1122 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Jeu Photo Mystère</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+    }
+    .puzzle-tile {
+      transition: opacity 0.35s ease, transform 0.2s ease, background-color 0.2s ease;
+      user-select: none;
+      position: relative;
+      z-index: 2;
+    }
+    .puzzle-tile:not(.tile-revealed):hover {
+      background-color: #334155;
+    }
+    .tile-revealed {
+      opacity: 0;
+      pointer-events: none;
+      transform: scale(0.88);
+      visibility: hidden;
+    }
+    .tile-last-revealed {
+      box-shadow: inset 0 0 0 2px #fbbf24;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col">
+
+  <!-- En-tête -->
+  <header class="bg-white border-b border-slate-300 shadow-sm sticky top-0 z-30">
+    <div class="max-w-4xl mx-auto px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h1 class="text-lg sm:text-xl font-extrabold text-slate-900">🖼️ Photo Mystère</h1>
+        <p class="text-xs text-slate-600">1 case dévoilée toutes les 1h — ou devinez la réponse !</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <span id="revealedBadge" class="bg-amber-100 border border-amber-300 text-amber-900 px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm">
+          0 / 64 cases
+        </span>
+        <span id="cooldownBadge" class="hidden bg-sky-100 border border-sky-300 text-sky-900 px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm">
+          ⏳ 00h00
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Contenu principal -->
+  <main class="max-w-4xl w-full mx-auto px-3 sm:px-4 py-5 flex-1 space-y-5">
+
+    <!-- Zone de jeu : Image + Grille par-dessus -->
+    <section class="bg-white border border-slate-300 rounded-2xl p-3 sm:p-4 shadow-sm space-y-3">
+      <div class="relative w-full aspect-[4/3] sm:aspect-[16/10] bg-slate-900 rounded-xl overflow-hidden border border-slate-400">
+        <!-- Image de fond à deviner -->
+        <img id="mysteryImg" src="" alt="Photo mystère"
+          class="relative z-0 w-full h-full object-cover" />
+        <!-- Message de secours si l'image ne charge pas -->
+        <div id="imgFallback" class="hidden absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-800 text-slate-200 p-4 text-center">
+          <span class="text-4xl mb-2">📷</span>
+          <p class="text-sm font-bold">Image introuvable</p>
+          <p id="imgFallbackPath" class="text-xs text-amber-300 mt-1 break-all"></p>
+          <p class="text-xs text-slate-400 mt-1">Vérifiez le nom exact du dossier, des espaces et de l'extension (.jpg / .JPG) sur GitHub.</p>
+        </div>
+
+        <!-- Grille des carrés masquants -->
+        <div id="puzzleGrid" class="absolute inset-0 z-20 grid pointer-events-none"></div>
+      </div>
+
+      <!-- Message d'information (délai / action) -->
+      <div id="infoBanner" class="text-center text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-xl px-3 py-2">
+        Cliquez sur une case pour dévoiler un morceau de la photo (1 case toutes les 1h).
+      </div>
+      <div id="activityMeta" class="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-500 px-1">
+        <span id="lastTileInfo">Aucune case dévoilée pour l'instant.</span>
+        <span id="syncStatusInfo">🔄 Synchronisation collective active</span>
+      </div>
+    </section>
+
+    <!-- Champ pour proposer une réponse -->
+    <section id="guessSection" class="bg-white border border-slate-300 rounded-2xl p-4 shadow-sm space-y-3">
+      <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Vous avez reconnu la photo ?</h2>
+      <p class="text-xs sm:text-sm text-slate-600">
+        Écrivez le nom du monument ou du personnage ci-dessous (chiffres ou lettres acceptés pour les nombres courants). Si c'est juste, toute l'image se dévoile immédiatement !
+      </p>
+      <form id="guessForm" onsubmit="submitGuess(event)" class="flex flex-col sm:flex-row gap-2">
+        <input id="guessInput" type="text" required autocomplete="off"
+          placeholder="Ex: Tour Eiffel, Château de Stanislas..."
+          class="flex-1 px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        <button type="submit"
+          class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-5 py-2.5 rounded-xl shadow transition cursor-pointer">
+          Valider la réponse
+        </button>
+      </form>
+      <p id="guessFeedback" class="hidden text-xs sm:text-sm font-bold text-red-600"></p>
+    </section>
+
+    <!-- Bannière de victoire + Attestation pour capture d'écran -->
+    <section id="victorySection" class="hidden bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-600 text-white rounded-2xl p-5 shadow-lg space-y-4 text-center">
+      <div class="space-y-1">
+        <p class="text-2xl sm:text-3xl font-extrabold">🎉 Bravo, vous avez trouvé !</p>
+        <p id="victoryAnswerText" class="text-lg sm:text-xl font-bold text-amber-200"></p>
+      </div>
+
+      <!-- Inscription pour générer l'attestation personnelle -->
+      <form id="winnerNameForm" onsubmit="createCertificate(event)" class="max-w-md mx-auto flex flex-col sm:flex-row gap-2">
+        <input id="winnerNameInput" type="text" maxlength="40" required
+          placeholder="Entrez votre prénom ou nom..."
+          class="flex-1 px-3.5 py-2.5 rounded-xl text-slate-900 font-semibold text-sm bg-white focus:outline-none focus:ring-2 focus:ring-amber-300" />
+        <button type="submit"
+          class="bg-amber-400 hover:bg-amber-300 text-slate-900 font-extrabold text-sm px-4 py-2.5 rounded-xl shadow transition cursor-pointer">
+          🏆 Obtenir mon attestation
+        </button>
+      </form>
+
+      <!-- Attestation prête pour capture d'écran -->
+      <div id="certificateCard" class="hidden max-w-md mx-auto bg-slate-950/60 border border-white/30 rounded-2xl p-4 space-y-1.5 shadow-inner">
+        <p class="text-xs uppercase tracking-wider text-amber-200 font-bold">Attestation de victoire — Photo Mystère</p>
+        <p id="certName" class="text-xl font-extrabold text-white"></p>
+        <p id="certAnswer" class="text-sm font-bold text-emerald-200"></p>
+        <p id="certMeta" class="text-xs text-slate-200"></p>
+        <p id="certScore" class="text-xs font-extrabold text-amber-300"></p>
+        <p id="certCompareCode" class="text-[11px] font-mono bg-slate-900/80 border border-white/20 rounded-lg px-2.5 py-1 text-emerald-200 inline-block mt-1"></p>
+        <div class="pt-1">
+          <button type="button" onclick="copyCompareSummary()"
+            class="bg-white/15 hover:bg-white/25 text-white text-[11px] font-bold px-3 py-1 rounded-lg transition cursor-pointer">
+            📋 Copier le résumé de score
+          </button>
+          <span id="copySummaryFeedback" class="hidden text-[11px] text-amber-200 ml-2 font-semibold">Copié !</span>
+        </div>
+        <p class="text-[11px] text-amber-100/90 pt-1">
+          Faites une capture d'écran de cet encadré pour justifier votre victoire.
+        </p>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Pied de page : Mode test / organisateur discret -->
+  <footer class="max-w-4xl w-full mx-auto px-3 sm:px-4 pb-6 pt-2 flex justify-end">
+    <button type="button" onclick="openAdminModal()"
+      class="text-xs font-semibold text-slate-500 hover:text-slate-800 bg-white border border-slate-300 px-3 py-1.5 rounded-xl transition cursor-pointer">
+      🔓 Mode test / organisateur
+    </button>
+  </footer>
+
+  <!-- Modale Organisateur / Test -->
+  <div id="adminModal" class="hidden fixed inset-0 z-50 bg-slate-900/75 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 space-y-4 text-center border border-slate-200">
+      <h3 class="text-lg font-extrabold text-slate-900">Mode test / organisateur</h3>
+      <p class="text-xs text-slate-600">Entrez le code PIN pour débloquer le délai d'1h ou réinitialiser le jeu.</p>
+      <input id="adminPinInput" type="password" placeholder="Code PIN (ex: 0000)"
+        class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-center font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+      <p id="adminPinError" class="hidden text-xs font-semibold text-red-600">Code PIN incorrect.</p>
+      <div class="grid grid-cols-1 gap-2">
+        <button type="button" onclick="adminUnlockCooldown()"
+          class="bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm py-2 rounded-xl transition cursor-pointer">
+          ⏩ Autoriser un clic & un essai tout de suite
+        </button>
+        <button type="button" onclick="adminResetGame()"
+          class="bg-amber-500 hover:bg-amber-600 text-slate-900 font-extrabold text-sm py-2 rounded-xl transition cursor-pointer">
+          ↻ Réinitialiser la partie
+        </button>
+        <button type="button" onclick="closeAdminModal()"
+          class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold text-sm py-2 rounded-xl transition cursor-pointer">
+          Fermer
+        </button>
+      </div>
+      <div class="pt-2 border-t border-slate-200 space-y-2 text-left">
+        <label class="block text-xs font-bold text-slate-700">Générateur SHA-256 (réponse chiffrée)</label>
+        <div class="flex gap-2">
+          <input id="hashSourceInput" type="text" placeholder="Réponse à chiffrer..."
+            class="flex-1 px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900" />
+          <button type="button" onclick="adminGenerateHash()"
+            class="bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs px-3 py-1.5 rounded-xl cursor-pointer">
+            SHA-256
+          </button>
+        </div>
+        <input id="hashOutput" type="text" readonly placeholder="Empreinte générée..."
+          class="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-[11px] font-mono text-slate-700" />
+      </div>
+      <div class="pt-2 border-t border-slate-200 space-y-2 text-left">
+        <label class="block text-xs font-bold text-slate-700">Importer une photo locale (test / démo)</label>
+        <input id="localImageFileInput" type="file" accept="image/*" onchange="adminImportLocalImage(event)"
+          class="block w-full text-[11px] text-slate-600 file:mr-2 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-bold file:bg-emerald-600 file:text-white hover:file:bg-emerald-700 cursor-pointer" />
+        <input id="localPuzzleNameInput" type="text" placeholder="Nom de l'énigme (ex: stanislas)"
+          class="w-full px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900" />
+        <input id="localAnswerInput" type="text" placeholder="Réponse affichée (ex: Château de Stanislas)"
+          class="w-full px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-900" />
+        <div class="flex gap-2">
+          <button type="button" onclick="adminApplyLocalPuzzle()"
+            class="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 rounded-xl transition cursor-pointer">
+            🖼️ Charger cette photo
+          </button>
+          <button type="button" onclick="adminClearLocalPuzzle()"
+            class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold text-xs px-3 py-2 rounded-xl transition cursor-pointer">
+            ↩️ GitHub
+          </button>
+        </div>
+        <p id="localPuzzleStatus" class="hidden text-[11px] font-semibold text-emerald-700"></p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // CONFIGURATION À MODIFIER POUR CHAQUE NOUVELLE ÉNIGME
+    // =========================================================================
+    // 1. Nombre de colonnes et de lignes de la grille (16 x 10 = 160 cases)
+    const GRID_COLS = 16;
+    const GRID_ROWS = 10;
+
+    // 2. Chemin ou URL de la photo mystère
+    const MYSTERY_IMAGE_URL = "personnage/confrerie.jpg";
+
+    // 3. Réponse affichée après victoire (optionnel si vous utilisez ACCEPTED_HASHES)
+    const SECRET_ANSWER = "confrerie de la madeleine de commercy";
+
+    // 4. Variantes acceptées en clair ou empreintes SHA-256 (recommandé)
+    const ACCEPTED_ANSWERS = [];
+    const ACCEPTED_HASHES = [];
+
+    // 5. Délai d'attente entre deux cases (en heures)
+    const COOLDOWN_HOURS = 1;
+
+    // 6. Code PIN pour le mode test / organisateur
+    const ADMIN_PIN = "3838";
+    // =========================================================================
+
+    const TOTAL_TILES = GRID_COLS * GRID_ROWS;
+    const COOLDOWN_MS = COOLDOWN_HOURS * 60 * 60 * 1000;
+    const BASE_STORAGE_KEY = "jeu_photo_mystere_v2";
+    const LOCAL_OVERRIDE_KEY = "jeu_photo_mystere_local_override_v2";
+    const SHARED_PUZZLE_ID = "photo-mystere-confrerie";
+    const PROJECT_FIREBASE_CONFIG = {
+      apiKey: "AIzaSyDgNZTMNUzQQty9pz2DSITT8ni6GDqHLpI",
+      authDomain: "jeu-de-noel-141de.firebaseapp.com",
+      projectId: "jeu-de-noel-141de",
+      storageBucket: "jeu-de-noel-141de.firebasestorage.app",
+      messagingSenderId: "720021650079",
+      appId: "1:720021650079:web:423d421065efc8496800aa"
+    };
+
+    let localOverride = loadLocalOverride();
+    let pendingImportedImageDataUrl = localOverride ? localOverride.imageDataUrl : "";
+    let STORAGE_KEY = getActiveStorageKey();
+
+    let state = loadState();
+    let sharedRevealed = [];
+    let sharedWon = false;
+    let sharedWinnerName = "";
+    let sharedWonDate = "";
+    let sharedLastTile = null;
+    let sharedUpdatedAt = 0;
+    let isSyncingTile = false;
+    let countdownTimer = null;
+
+    function loadLocalOverride() {
+      try {
+        const raw = localStorage.getItem(LOCAL_OVERRIDE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.imageDataUrl) return null;
+        return parsed;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function getActiveSlug() {
+      if (localOverride && localOverride.slug) {
+        return String(localOverride.slug)
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .replace(/[^a-z0-9_-]/g, "_");
+      }
+      return "";
+    }
+
+    function getSharedPuzzleId() {
+      const slug = getActiveSlug();
+      return slug ? `local_${slug}` : SHARED_PUZZLE_ID;
+    }
+
+    function getAllRevealedTiles() {
+      const merged = new Set([
+        ...(Array.isArray(sharedRevealed) ? sharedRevealed : []),
+        ...(Array.isArray(state.revealed) ? state.revealed : [])
+      ]);
+      return Array.from(merged).filter((n) => typeof n === "number" && n >= 0 && n < TOTAL_TILES);
+    }
+
+    function isGameWon() {
+      return Boolean(sharedWon || state.won);
+    }
+
+    function getActiveStorageKey() {
+      const slug = getActiveSlug();
+      return slug ? `${BASE_STORAGE_KEY}_${slug}` : BASE_STORAGE_KEY;
+    }
+
+    function getActiveImageUrl() {
+      return localOverride && localOverride.imageDataUrl ? localOverride.imageDataUrl : MYSTERY_IMAGE_URL;
+    }
+
+    function getActiveAnswer() {
+      return localOverride && localOverride.answer ? localOverride.answer : SECRET_ANSWER;
+    }
+
+    function defaultState() {
+      return {
+        revealed: [],
+        lastClickAt: 0,
+        lastClickDate: "",
+        lastGuessAt: 0,
+        lastGuessDate: "",
+        won: false,
+        winnerName: "",
+        wonDate: ""
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return defaultState();
+        const parsed = JSON.parse(raw);
+        return {
+          revealed: Array.isArray(parsed.revealed) ? parsed.revealed : [],
+          lastClickAt: typeof parsed.lastClickAt === "number" ? parsed.lastClickAt : 0,
+          lastClickDate: typeof parsed.lastClickDate === "string" ? parsed.lastClickDate : "",
+          lastGuessAt: typeof parsed.lastGuessAt === "number" ? parsed.lastGuessAt : 0,
+          lastGuessDate: typeof parsed.lastGuessDate === "string" ? parsed.lastGuessDate : "",
+          won: Boolean(parsed.won),
+          winnerName: typeof parsed.winnerName === "string" ? parsed.winnerName : "",
+          wonDate: typeof parsed.wonDate === "string" ? parsed.wonDate : ""
+        };
+      } catch (e) {
+        return defaultState();
+      }
+    }
+
+    function getTodayKey() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+
+    function hasClickedToday() {
+      return state.lastClickDate === getTodayKey();
+    }
+
+    function hasGuessedToday() {
+      return getRemainingGuessCooldownMs() > 0;
+    }
+
+    function getRemainingGuessCooldownMs() {
+      if (!state.lastGuessAt) return 0;
+      const elapsed = Date.now() - state.lastGuessAt;
+      return Math.max(0, COOLDOWN_MS - elapsed);
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function getRemainingCooldownMs() {
+      if (!state.lastClickAt) return 0;
+      const elapsed = Date.now() - state.lastClickAt;
+      return Math.max(0, COOLDOWN_MS - elapsed);
+    }
+    function encodeAssetPath(rawPath) {
+      const trimmed = String(rawPath || "").trim();
+      if (!trimmed) return "";
+      if (/^https?:\/\//i.test(trimmed)) return encodeURI(trimmed);
+      return trimmed
+        .split("/")
+        .map((part) => encodeURIComponent(part))
+        .join("/");
+    }
+
+    function setupImage() {
+      const img = document.getElementById("mysteryImg");
+      const fallback = document.getElementById("imgFallback");
+      const fallbackPath = document.getElementById("imgFallbackPath");
+      const activeUrl = getActiveImageUrl();
+      const resolvedSrc = activeUrl.startsWith("data:image/") ? activeUrl : encodeAssetPath(activeUrl);
+
+      img.classList.remove("hidden");
+      fallback.classList.add("hidden");
+      img.onerror = () => {
+        img.classList.add("hidden");
+        fallback.classList.remove("hidden");
+        if (fallbackPath) {
+          fallbackPath.textContent = `Chemin testé : ${activeUrl}`;
+        }
+      };
+      img.onload = () => {
+        img.classList.remove("hidden");
+        fallback.classList.add("hidden");
+      };
+      img.src = resolvedSrc;
+    }
+
+    function normalizeText(str) {
+      const stopWords = new Set(["le", "la", "les", "l", "de", "du", "des", "d", "un", "une", "au", "aux"]);
+      const numberMap = {
+        "0": "zero", "zero": "0",
+        "1": "un", "un": "1", "une": "1",
+        "2": "deux", "deux": "2",
+        "3": "trois", "trois": "3",
+        "4": "quatre", "quatre": "4",
+        "5": "cinq", "cinq": "5",
+        "6": "six", "six": "6",
+        "7": "sept", "sept": "7",
+        "8": "huit", "huit": "8",
+        "9": "neuf", "neuf": "9",
+        "10": "dix", "dix": "10",
+        "11": "onze", "onze": "11",
+        "12": "douze", "douze": "12",
+        "13": "treize", "treize": "13",
+        "14": "quatorze", "quatorze": "14",
+        "15": "quinze", "quinze": "15",
+        "16": "seize", "seize": "16",
+        "17": "dix sept", "dix sept": "17",
+        "18": "dix huit", "dix huit": "18",
+        "19": "dix neuf", "dix neuf": "19",
+        "20": "vingt", "vingt": "20",
+        "100": "cent", "cent": "100",
+        "1000": "mille", "mille": "1000",
+        "1er": "premier", "premier": "1er", "1ere": "premiere", "premiere": "1ere"
+      };
+      const cleaned = String(str || "")
+        .trim()
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9\s]/g, " ")
+        .split(/\s+/)
+        .filter((word) => word && !stopWords.has(word))
+        .join(" ");
+      return numberMap[cleaned] || cleaned;
+    }
+
+    async function sha256Hex(text) {
+      const normalized = normalizeText(text);
+      const buffer = new TextEncoder().encode(normalized);
+      const hashBuffer = await crypto.subtle.digest("SHA-256", buffer);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      return hashArray.map((b) => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function formatDuration(ms) {
+      const totalSec = Math.ceil(ms / 1000);
+      const h = Math.floor(totalSec / 3600);
+      const m = Math.floor((totalSec % 3600) / 60);
+      const s = totalSec % 60;
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${pad(h)}:${pad(m)}:${pad(s)}`;
+    }
+
+    function buildGrid() {
+      const grid = document.getElementById("puzzleGrid");
+      grid.innerHTML = "";
+      grid.style.gridTemplateColumns = `repeat(${GRID_COLS}, minmax(0, 1fr))`;
+      grid.style.gridTemplateRows = `repeat(${GRID_ROWS}, minmax(0, 1fr))`;
+
+      for (let i = 0; i < TOTAL_TILES; i++) {
+        const allRevealed = getAllRevealedTiles();
+        const isRevealed = isGameWon() || allRevealed.includes(i);
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.className =
+          "puzzle-tile pointer-events-auto border border-slate-600/80 bg-slate-800 text-slate-300 font-extrabold text-[10px] sm:text-sm flex items-center justify-center cursor-pointer focus:outline-none";
+        if (isRevealed) {
+          tile.classList.add("tile-revealed");
+          if (!isGameWon() && sharedLastTile === i) {
+            tile.classList.add("tile-last-revealed");
+          }
+        } else {
+          tile.textContent = String(i + 1);
+        }
+        tile.addEventListener("click", () => handleTileClick(i));
+        grid.appendChild(tile);
+      }
+    }
+
+    function handleTileClick(index) {
+      if (isGameWon() || isSyncingTile) return;
+      const allRevealed = getAllRevealedTiles();
+      if (allRevealed.includes(index)) return;
+
+      const remaining = getRemainingCooldownMs();
+      if (remaining > 0) {
+        setInfoBanner(
+          `⏳ Vous avez déjà dévoilé une case. Prochaine case dans ${formatDuration(remaining)}.`,
+          "warn"
+        );
+        return;
+      }
+
+      isSyncingTile = true;
+      if (!state.revealed.includes(index)) {
+        state.revealed.push(index);
+      }
+      if (!sharedRevealed.includes(index)) {
+        sharedRevealed.push(index);
+      }
+      sharedLastTile = index;
+      sharedUpdatedAt = Date.now();
+      state.lastClickAt = Date.now();
+      state.lastClickDate = getTodayKey();
+      saveState();
+      if (typeof window.syncSharedPuzzleState === "function") {
+        window.syncSharedPuzzleState({
+          revealed: getAllRevealedTiles(),
+          lastTile: index,
+          updatedAt: sharedUpdatedAt,
+          won: isGameWon(),
+          winnerName: sharedWinnerName || state.winnerName || "",
+          wonDate: sharedWonDate || state.wonDate || ""
+        });
+      }
+      buildGrid();
+      updateUI();
+      setTimeout(() => {
+        isSyncingTile = false;
+      }, 250);
+    }
+
+    async function submitGuess(event) {
+      event.preventDefault();
+      if (isGameWon()) return;
+
+      const input = document.getElementById("guessInput");
+      const feedback = document.getElementById("guessFeedback");
+      const remainingGuess = getRemainingGuessCooldownMs();
+      if (remainingGuess > 0) {
+        feedback.textContent = `⏳ Vous avez déjà tenté votre chance. Nouvel essai dans ${formatDuration(remainingGuess)}.`;
+        feedback.classList.remove("hidden");
+        return;
+      }
+
+      const guess = normalizeText(input.value);
+      if (!guess) return;
+
+      const activeAnswer = getActiveAnswer();
+      const validPlainList = [
+        normalizeText(activeAnswer),
+        ...(localOverride ? [] : ACCEPTED_ANSWERS.map(normalizeText))
+      ].filter(Boolean);
+      const guessHash = await sha256Hex(guess);
+      const isMatch = validPlainList.includes(guess) || (!localOverride && ACCEPTED_HASHES.includes(guessHash));
+
+      if (isMatch) {
+        feedback.classList.add("hidden");
+        triggerVictory();
+      } else {
+        state.lastGuessAt = Date.now();
+        state.lastGuessDate = getTodayKey();
+        saveState();
+        updateGuessLockUI();
+        const rem = getRemainingGuessCooldownMs();
+        feedback.textContent = `❌ Perdu ! Ce n'est pas la bonne réponse. Nouvel essai dans ${formatDuration(rem)}.`;
+        feedback.classList.remove("hidden");
+      }
+    }
+
+    function updateGuessLockUI() {
+      const input = document.getElementById("guessInput");
+      const btn = document.querySelector("#guessForm button[type='submit']");
+      const feedback = document.getElementById("guessFeedback");
+      if (!input || !btn || !feedback) return;
+
+      const remainingGuess = getRemainingGuessCooldownMs();
+      const locked = !isGameWon() && remainingGuess > 0;
+      input.disabled = locked;
+      btn.disabled = locked;
+      btn.classList.toggle("opacity-50", locked);
+      btn.classList.toggle("cursor-not-allowed", locked);
+      if (locked) {
+        feedback.textContent = `❌ Perdu ! Vous pourrez proposer une nouvelle réponse dans ${formatDuration(remainingGuess)}.`;
+        feedback.classList.remove("hidden");
+      }
+    }
+
+    function triggerVictory() {
+      state.won = true;
+      sharedWon = true;
+      state.wonDate = new Date().toLocaleString("fr-FR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit"
+      });
+      sharedWonDate = state.wonDate;
+      saveState();
+      if (typeof window.syncSharedPuzzleState === "function") {
+        window.syncSharedPuzzleState({
+          revealed: getAllRevealedTiles(),
+          won: true,
+          winnerName: sharedWinnerName || state.winnerName || "",
+          wonDate: state.wonDate
+        });
+      }
+      buildGrid();
+      updateUI();
+    }
+
+    function createCertificate(event) {
+      event.preventDefault();
+      const input = document.getElementById("winnerNameInput");
+      const name = (input.value || "").trim();
+      if (!name) return;
+
+      state.winnerName = name;
+      sharedWinnerName = name;
+      saveState();
+      if (typeof window.syncSharedPuzzleState === "function") {
+        window.syncSharedPuzzleState({
+          revealed: getAllRevealedTiles(),
+          won: isGameWon(),
+          winnerName: name,
+          wonDate: sharedWonDate || state.wonDate || ""
+        });
+      }
+      updateUI();
+    }
+
+    function createCertificate(event) {
+      event.preventDefault();
+      const input = document.getElementById("winnerNameInput");
+      const name = (input.value || "").trim();
+      if (!name) return;
+
+      state.winnerName = name;
+      saveState();
+      updateUI();
+    }
+
+    function buildCompareCode(tilesUsed, precisionPoints) {
+      const slug = (STORAGE_KEY.replace(/^jeu_photo_mystere_/i, "") || "enigme")
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, "")
+        .slice(0, 8);
+      return `PM-${slug}-${tilesUsed}C-${precisionPoints}PTS`;
+    }
+
+    function copyCompareSummary() {
+      const codeEl = document.getElementById("certCompareCode");
+      const feedback = document.getElementById("copySummaryFeedback");
+      const summary = `${state.winnerName || "Joueur"} | ${getActiveAnswer()} | ${codeEl ? codeEl.textContent : ""}`;
+
+      const temp = document.createElement("textarea");
+      temp.value = summary;
+      document.body.appendChild(temp);
+      temp.select();
+      try {
+        document.execCommand("copy");
+        if (feedback) {
+          feedback.textContent = "Copié !";
+          feedback.classList.remove("hidden");
+          setTimeout(() => feedback.classList.add("hidden"), 2000);
+        }
+      } catch (e) {}
+      document.body.removeChild(temp);
+    }
+
+    function setInfoBanner(text, type) {
+      const banner = document.getElementById("infoBanner");
+      banner.textContent = text;
+      banner.className = "text-center text-xs sm:text-sm font-semibold rounded-xl px-3 py-2 border ";
+      if (type === "warn") {
+        banner.className += "text-amber-900 bg-amber-50 border-amber-300";
+      } else if (type === "ok") {
+        banner.className += "text-emerald-900 bg-emerald-50 border-emerald-300";
+      } else {
+        banner.className += "text-slate-700 bg-slate-100 border-slate-200";
+      }
+    }
+
+    function updateUI() {
+      const allRevealed = getAllRevealedTiles();
+      const won = isGameWon();
+      const count = won ? TOTAL_TILES : allRevealed.length;
+      document.getElementById("revealedBadge").textContent = `${count} / ${TOTAL_TILES} cases`;
+
+      const lastTileEl = document.getElementById("lastTileInfo");
+      if (lastTileEl) {
+        if (won) {
+          lastTileEl.textContent = "🏆 Énigme résolue — photo complète visible par tous.";
+        } else if (typeof sharedLastTile === "number" && sharedLastTile >= 0) {
+          const when = sharedUpdatedAt
+            ? new Date(sharedUpdatedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+            : "";
+          lastTileEl.textContent = `Dernière case ouverte : #${sharedLastTile + 1}${when ? ` à ${when}` : ""}`;
+        } else {
+          lastTileEl.textContent = "Aucune case dévoilée pour l'instant.";
+        }
+      }
+
+      const guessSection = document.getElementById("guessSection");
+      const victorySection = document.getElementById("victorySection");
+      const cooldownBadge = document.getElementById("cooldownBadge");
+
+      if (won) {
+        guessSection.classList.add("hidden");
+        victorySection.classList.remove("hidden");
+        cooldownBadge.classList.add("hidden");
+        const activeAnswer = getActiveAnswer();
+        document.getElementById("victoryAnswerText").textContent = `La réponse était : ${activeAnswer}`;
+        setInfoBanner(`🎉 Image entièrement dévoilée : ${activeAnswer} !`, "ok");
+
+        const winnerName = sharedWinnerName || state.winnerName;
+        const wonDate = sharedWonDate || state.wonDate || "";
+        const form = document.getElementById("winnerNameForm");
+        const cert = document.getElementById("certificateCard");
+        if (winnerName) {
+          form.classList.add("hidden");
+          cert.classList.remove("hidden");
+          document.getElementById("certName").textContent = `🏅 ${winnerName}`;
+          document.getElementById("certAnswer").textContent = `A trouvé : ${activeAnswer}`;
+          document.getElementById("certMeta").textContent = `Validé le ${wonDate}`;
+
+          const tilesUsed = allRevealed.length;
+          const precisionPoints = Math.max(0, TOTAL_TILES - tilesUsed);
+          const ratio = TOTAL_TILES > 0 ? tilesUsed / TOTAL_TILES : 1;
+          let rankLabel = "Bien joué";
+          if (tilesUsed <= 3) rankLabel = "⚡ Génie absolu";
+          else if (ratio <= 0.15) rankLabel = "🥇 Expert";
+          else if (ratio <= 0.35) rankLabel = "🥈 Fin observateur";
+          else if (ratio <= 0.65) rankLabel = "🥉 Persévérant";
+
+          document.getElementById("certScore").textContent =
+            `Score : ${precisionPoints}/${TOTAL_TILES} pts (${tilesUsed} ${tilesUsed > 1 ? "cases soulevées" : "case soulevée"}) — ${rankLabel}`;
+          document.getElementById("certCompareCode").textContent =
+            buildCompareCode(tilesUsed, precisionPoints);
+        } else {
+          form.classList.remove("hidden");
+          cert.classList.add("hidden");
+        }
+        return;
+      }
+
+      guessSection.classList.remove("hidden");
+      victorySection.classList.add("hidden");
+
+      const remaining = getRemainingCooldownMs();
+      if (remaining > 0) {
+        cooldownBadge.classList.remove("hidden");
+        cooldownBadge.textContent = `⏳ ${formatDuration(remaining)}`;
+        setInfoBanner(
+          `⏳ Case déjà dévoilée. Prochaine case dans ${formatDuration(remaining)}.`,
+          "warn"
+        );
+      } else {
+        cooldownBadge.classList.add("hidden");
+        if (count === 0) {
+          setInfoBanner(
+            "Cliquez sur une case pour dévoiler un morceau de la photo (1 case toutes les 1h).",
+            "info"
+          );
+        } else {
+          setInfoBanner(
+            "Vous pouvez dévoiler 1 nouvelle case maintenant !",
+            "ok"
+          );
+        }
+      }
+
+      updateGuessLockUI();
+    }
+
+    function openAdminModal() {
+      document.getElementById("adminPinInput").value = "";
+      document.getElementById("adminPinError").classList.add("hidden");
+      const nameInput = document.getElementById("localPuzzleNameInput");
+      const ansInput = document.getElementById("localAnswerInput");
+      const status = document.getElementById("localPuzzleStatus");
+      if (nameInput) nameInput.value = localOverride ? localOverride.slug || "" : "";
+      if (ansInput) ansInput.value = localOverride ? localOverride.answer || "" : "";
+      if (status) {
+        status.classList.toggle("hidden", !localOverride);
+        if (localOverride) {
+          status.textContent = `Mode photo locale actif (${STORAGE_KEY})`;
+        }
+      }
+      document.getElementById("adminModal").classList.remove("hidden");
+    }
+
+    function closeAdminModal() {
+      document.getElementById("adminModal").classList.add("hidden");
+    }
+
+    function checkAdminPin() {
+      const pin = (document.getElementById("adminPinInput").value || "").trim();
+      const err = document.getElementById("adminPinError");
+      if (pin !== ADMIN_PIN) {
+        err.classList.remove("hidden");
+        return false;
+      }
+      err.classList.add("hidden");
+      return true;
+    }
+
+    function adminUnlockCooldown() {
+      if (!checkAdminPin()) return;
+      state.lastClickAt = 0;
+      state.lastClickDate = "";
+      state.lastGuessAt = 0;
+      state.lastGuessDate = "";
+      saveState();
+      closeAdminModal();
+      const feedback = document.getElementById("guessFeedback");
+      if (feedback) feedback.classList.add("hidden");
+      updateUI();
+      setInfoBanner("🔓 Délai d'1h et tentative retirés : vous pouvez cliquer et répondre tout de suite.", "ok");
+    }
+
+    function adminResetGame() {
+      if (!checkAdminPin()) return;
+      state = defaultState();
+      sharedRevealed = [];
+      sharedWon = false;
+      sharedWinnerName = "";
+      sharedWonDate = "";
+      sharedLastTile = null;
+      sharedUpdatedAt = Date.now();
+      saveState();
+      if (typeof window.syncSharedPuzzleState === "function") {
+        window.syncSharedPuzzleState({
+          revealed: [],
+          lastTile: null,
+          updatedAt: sharedUpdatedAt,
+          won: false,
+          winnerName: "",
+          wonDate: ""
+        });
+      }
+      document.getElementById("guessInput").value = "";
+      document.getElementById("guessFeedback").classList.add("hidden");
+      document.getElementById("winnerNameInput").value = "";
+      closeAdminModal();
+      buildGrid();
+      updateUI();
+      setInfoBanner("Partie réinitialisée ! Cliquez sur une case pour commencer.", "info");
+    }
+
+    async function adminGenerateHash() {
+      if (!checkAdminPin()) return;
+      const srcInput = document.getElementById("hashSourceInput");
+      const out = document.getElementById("hashOutput");
+      if (!srcInput || !out) return;
+      const val = srcInput.value.trim();
+      if (!val) {
+        out.value = "";
+        return;
+      }
+      out.value = await sha256Hex(val);
+      out.select();
+    }
+
+    function compressImageToDataUrl(file, maxSize, quality) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Lecture impossible"));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error("Image invalide"));
+          img.onload = () => {
+            const ratio = Math.min(1, maxSize / Math.max(img.width, img.height));
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.round(img.width * ratio));
+            canvas.height = Math.max(1, Math.round(img.height * ratio));
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL("image/jpeg", quality));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function adminImportLocalImage(event) {
+      if (!checkAdminPin()) {
+        event.target.value = "";
+        return;
+      }
+      const file = event.target.files && event.target.files[0];
+      const status = document.getElementById("localPuzzleStatus");
+      if (!file) return;
+
+      if (!file.type || !file.type.startsWith("image/")) {
+        if (status) {
+          status.textContent = "Erreur : le fichier sélectionné n'est pas une image.";
+          status.classList.remove("hidden");
+        }
+        return;
+      }
+
+      try {
+        pendingImportedImageDataUrl = await compressImageToDataUrl(file, 1280, 0.82);
+        if (!pendingImportedImageDataUrl || !pendingImportedImageDataUrl.startsWith("data:image/")) {
+          throw new Error("Format d'image invalide");
+        }
+        const nameInput = document.getElementById("localPuzzleNameInput");
+        if (nameInput && !nameInput.value.trim()) {
+          nameInput.value = file.name.replace(/\.[^.]+$/, "");
+        }
+        if (status) {
+          status.textContent = "Photo prête. Cliquez sur « Charger cette photo ».";
+          status.classList.remove("hidden");
+        }
+      } catch (e) {
+        pendingImportedImageDataUrl = "";
+        if (status) {
+          status.textContent = "Erreur lors de la préparation de la photo (fichier corrompu ou non supporté).";
+          status.classList.remove("hidden");
+        }
+      }
+    }
+
+    function adminApplyLocalPuzzle() {
+      if (!checkAdminPin()) return;
+      const status = document.getElementById("localPuzzleStatus");
+      const imageDataUrl = pendingImportedImageDataUrl || (localOverride ? localOverride.imageDataUrl : "");
+      if (!imageDataUrl) {
+        if (status) {
+          status.textContent = "Erreur : choisissez d'abord une photo valide avec le bouton Parcourir.";
+          status.classList.remove("hidden");
+        }
+        return;
+      }
+
+      const nameInput = document.getElementById("localPuzzleNameInput");
+      const ansInput = document.getElementById("localAnswerInput");
+      const slug = (nameInput ? nameInput.value : "").trim() || `photo_${Date.now()}`;
+      const answer = (ansInput ? ansInput.value : "").trim() || SECRET_ANSWER;
+
+      localOverride = { imageDataUrl, slug, answer };
+      try {
+        localStorage.setItem(LOCAL_OVERRIDE_KEY, JSON.stringify(localOverride));
+      } catch (e) {
+        if (status) {
+          status.textContent = "Erreur : image trop lourde pour le navigateur (essayez une photo plus légère).";
+          status.classList.remove("hidden");
+        }
+        return;
+      }
+
+      STORAGE_KEY = getActiveStorageKey();
+      state = loadState();
+      closeAdminModal();
+      setupImage();
+      buildGrid();
+      updateUI();
+      setInfoBanner(`🖼️ Photo locale chargée (${slug}) — partie isolée sur ${STORAGE_KEY}.`, "ok");
+    }
+
+    function adminClearLocalPuzzle() {
+      if (!checkAdminPin()) return;
+      localOverride = null;
+      pendingImportedImageDataUrl = "";
+      try {
+        localStorage.removeItem(LOCAL_OVERRIDE_KEY);
+      } catch (e) {}
+      STORAGE_KEY = getActiveStorageKey();
+      state = loadState();
+      sharedRevealed = [];
+      sharedWon = false;
+      sharedWinnerName = "";
+      sharedWonDate = "";
+      closeAdminModal();
+      setupImage();
+      if (typeof window.subscribeSharedPuzzle === "function") {
+        window.subscribeSharedPuzzle();
+      }
+      buildGrid();
+      updateUI();
+      setInfoBanner(`🖼️ Photo locale chargée (${slug}) — partie isolée sur ${STORAGE_KEY}.`, "ok");
+    }
+
+    function adminClearLocalPuzzle() {
+      if (!checkAdminPin()) return;
+      localOverride = null;
+      pendingImportedImageDataUrl = "";
+      try {
+        localStorage.removeItem(LOCAL_OVERRIDE_KEY);
+      } catch (e) {}
+      STORAGE_KEY = getActiveStorageKey();
+      state = loadState();
+      sharedRevealed = [];
+      sharedWon = false;
+      sharedWinnerName = "";
+      sharedWonDate = "";
+      closeAdminModal();
+      setupImage();
+      if (typeof window.subscribeSharedPuzzle === "function") {
+        window.subscribeSharedPuzzle();
+      }
+      buildGrid();
+      updateUI();
+      setInfoBanner("↩️ Retour à la photo configurée dans le fichier.", "info");
+    }
+
+    function startTicker() {
+      if (countdownTimer) clearInterval(countdownTimer);
+      countdownTimer = setInterval(() => {
+        updateUI();
+      }, 1000);
+    }
+
+    // Initialisation
+    window.addEventListener("DOMContentLoaded", () => {
+      setupImage();
+      buildGrid();
+      updateUI();
+      startTicker();
+    });
+  </script>
+
+  <!-- Partage en direct des cases dévoilées entre tous les joueurs -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    const appId = typeof __app_id !== "undefined" ? __app_id : "jeu-photo-mystere-2027";
+    const firebaseConfig =
+      typeof __firebase_config !== "undefined" && __firebase_config
+        ? JSON.parse(__firebase_config)
+        : PROJECT_FIREBASE_CONFIG;
+
+    let cloudDb = null;
+    let cloudUser = null;
+    let unsubscribeDoc = null;
+
+    function getSharedDocRef() {
+      if (!cloudDb || !cloudUser) return null;
+      const puzzleId = typeof getSharedPuzzleId === "function" ? getSharedPuzzleId() : SHARED_PUZZLE_ID;
+      return doc(cloudDb, "artifacts", appId, "public", "data", "photo_mystere_puzzles", puzzleId);
+    }
+
+    window.subscribeSharedPuzzle = function () {
+      if (unsubscribeDoc) {
+        unsubscribeDoc();
+        unsubscribeDoc = null;
+      }
+      const ref = getSharedDocRef();
+      if (!ref) return;
+
+      unsubscribeDoc = onSnapshot(
+        ref,
+        (snap) => {
+          if (!snap.exists()) return;
+          const data = snap.data() || {};
+          sharedRevealed = Array.isArray(data.revealed)
+            ? data.revealed.filter((n) => typeof n === "number")
+            : [];
+          sharedLastTile = typeof data.lastTile === "number" ? data.lastTile : null;
+          sharedUpdatedAt = typeof data.updatedAt === "number" ? data.updatedAt : 0;
+          sharedWon = Boolean(data.won);
+          sharedWinnerName = typeof data.winnerName === "string" ? data.winnerName : "";
+          sharedWonDate = typeof data.wonDate === "string" ? data.wonDate : "";
+          const syncEl = document.getElementById("syncStatusInfo");
+          if (syncEl) syncEl.textContent = "🟢 Synchronisé en direct";
+          buildGrid();
+          updateUI();
+        },
+        (err) => {
+          const syncEl = document.getElementById("syncStatusInfo");
+          if (syncEl) syncEl.textContent = "🟠 Repli local";
+          console.warn("Lecture partagée indisponible :", err);
+        }
+      );
+    };
+
+    window.syncSharedPuzzleState = async function (payload) {
+      const ref = getSharedDocRef();
+      if (!ref) return;
+      try {
+        await setDoc(ref, payload, { merge: true });
+      } catch (err) {
+        console.warn("Synchronisation partagée impossible :", err);
+      }
+    };
+
+    async function initCloudPuzzle() {
+      if (!firebaseConfig) return;
+      try {
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        cloudDb = getFirestore(app);
+
+        if (typeof __initial_auth_token !== "undefined" && __initial_auth_token) {
+          const cred = await signInWithCustomToken(auth, __initial_auth_token);
+          cloudUser = cred.user;
+        } else {
+          const cred = await signInAnonymously(auth);
+          cloudUser = cred.user;
+        }
+
+        if (!cloudUser) return;
+        window.subscribeSharedPuzzle();
+      } catch (err) {
+        console.warn("Mode partagé hors ligne, repli local :", err);
+      }
+    }
+
+    initCloudPuzzle();
+  </script>
+</body>
+</html>
