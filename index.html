@@ -37,7 +37,7 @@
     <div class="max-w-4xl mx-auto px-3 sm:px-4 py-3 flex flex-wrap items-center justify-between gap-2">
       <div>
         <h1 class="text-lg sm:text-xl font-extrabold text-slate-900">🖼️ Photo Mystère</h1>
-        <p class="text-xs text-slate-600">1 case dévoilée toutes les 1h — ou devinez la réponse !</p>
+        <p class="text-xs text-slate-600">1 case dévoilée toutes les 15mn — ou devinez la réponse !</p>
       </div>
       <div class="flex items-center gap-2">
         <span id="revealedBadge" class="bg-amber-100 border border-amber-300 text-amber-900 px-3 py-1.5 rounded-xl font-bold text-xs sm:text-sm">
@@ -73,7 +73,7 @@
 
       <!-- Message d'information (délai / action) -->
       <div id="infoBanner" class="text-center text-xs sm:text-sm font-semibold text-slate-700 bg-slate-100 border border-slate-200 rounded-xl px-3 py-2">
-        Cliquez sur une case pour dévoiler un morceau de la photo (1 case toutes les 1h).
+        Cliquez sur une case pour dévoiler un morceau de la photo (1 case toutes les 15mn).
       </div>
       <div id="activityMeta" class="flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-500 px-1">
         <span id="lastTileInfo">Aucune case dévoilée pour l'instant.</span>
@@ -152,7 +152,7 @@
   <div id="adminModal" class="hidden fixed inset-0 z-50 bg-slate-900/75 flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 space-y-4 text-center border border-slate-200">
       <h3 class="text-lg font-extrabold text-slate-900">Mode test / organisateur</h3>
-      <p class="text-xs text-slate-600">Entrez le code PIN pour débloquer le délai d'1h ou réinitialiser le jeu.</p>
+      <p class="text-xs text-slate-600">Entrez le code PIN pour débloquer le délai de 15mn ou réinitialiser le jeu.</p>
       <input id="adminPinInput" type="password" placeholder="Code PIN (ex: 0000)"
         class="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-center font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500" />
       <p id="adminPinError" class="hidden text-xs font-semibold text-red-600">Code PIN incorrect.</p>
@@ -765,7 +765,7 @@
         cooldownBadge.classList.add("hidden");
         if (count === 0) {
           setInfoBanner(
-            "Cliquez sur une case pour dévoiler un morceau de la photo (1 case toutes les 1h).",
+            "Cliquez sur une case pour dévoiler un morceau de la photo (1 case toutes les 15mn).",
             "info"
           );
         } else {
@@ -822,7 +822,7 @@
       const feedback = document.getElementById("guessFeedback");
       if (feedback) feedback.classList.add("hidden");
       updateUI();
-      setInfoBanner("🔓 Délai d'1h et tentative retirés : vous pouvez cliquer et répondre tout de suite.", "ok");
+      setInfoBanner("🔓 Délai de 15mn et tentative retirés : vous pouvez cliquer et répondre tout de suite.", "ok");
     }
 
     function adminResetGame() {
